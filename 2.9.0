@@ -1,0 +1,1 @@
+"C:\Users\zakir\Desktop\second project\.venv\Scripts\python.exe" -m pip install psycopg2-binary --only-binary :all:
