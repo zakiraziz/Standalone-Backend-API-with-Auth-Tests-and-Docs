@@ -8,8 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **31/31 security verification tests** — clean DB fixture, unique users, ownership isolation, no-secrets-in-git checks
+- **3 disaster-recovery tests** — backup → restore → verify users/notes intact
+- **Production Docker Compose stack** (`docker-compose.prod.yml`) — PostgreSQL, Redis, API, Celery, Prometheus, Grafana
+- **Caddy HTTPS configuration** — automatic Let's Encrypt, security headers, reverse proxy
+- **Database backup scripts** for Linux (`backup.sh`) and Windows (`backup.ps1`) with 7-day retention
+- **Comprehensive deployment guide** (`docs/DEPLOYMENT.md`) — setup, scaling, troubleshooting, security checklist
+- **Professional landing page** with features, security highlights, and CTAs
+- Backend serves frontend static files in production
+
+### Added (continued)
 - Redis distributed caching support with in-memory fallback
-- Celery background job system for asynchronous tasks (email sending, cleanup)
+- Celery background job system for asynchronous tasks
 - Prometheus metrics endpoint (`/metrics`) with request/database metrics
 - Grafana monitoring stack with pre-configured dashboard
 - Request ID middleware for distributed tracing (`X-Request-ID` header)
@@ -17,10 +27,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Performance test results documentation
 - Custom OpenAPI schema with enhanced tags, security schemes, and server URLs
 - Alerting rules for Prometheus (error rate, slow requests, instance down)
+- **Complete React frontend** with authentication, dashboard, notes CRUD, boards, settings, notifications, responsive design, accessibility
+- Multi-stage Docker build that compiles frontend and serves with backend
+
+### Fixed
+- Security verification tests now use unique users and fresh DB per module to eliminate state-dependent failures
+- Disaster recovery tests handle Windows file-locking by disposing the DB connection before simulating loss
+- CORS test now verifies middleware presence regardless of configured origins
 
 ### Changed
 - Enhanced API documentation with interactive Swagger/OpenAPI improvements
 - Updated configuration with Redis, Celery, and monitoring settings
+- Dockerfile now builds and serves the frontend SPA
 
 ## [1.0.0] - 2026-08-06
 

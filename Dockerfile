@@ -1,9 +1,20 @@
 # =============================================================================
-# Z2 API Production Dockerfile
+# Z2 API + Frontend Production Dockerfile
 # Multi-stage build for minimal production image
-# Supports both API server and Celery worker via CMD override
+# Stage 1: Build frontend
+# Stage 2: Build Python backend
+# Stage 3: Combine both for serving
 # =============================================================================
 
+# --- Stage 1: Build frontend ---
+FROM node:20-alpine AS frontend-build
+WORKDIR /frontend
+COPY frontend/package.json frontend/package-lock.json* ./
+RUN npm install
+COPY frontend/ .
+RUN npm run build
+
+# --- Stage 2: Python dependencies ---
 FROM python:3.12-slim AS base
 WORKDIR /app
 ENV PYTHONPATH=/app/src
@@ -19,12 +30,16 @@ FROM base AS dependencies
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+# --- Stage 3: Runtime ---
 FROM base AS runtime
 COPY --from=dependencies /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
 COPY --from=dependencies /usr/local/bin /usr/local/bin
 COPY pyproject.toml alembic.ini ./
 COPY migrations/ migrations/
 COPY src/ src/
+
+# Copy built frontend
+COPY --from=frontend-build /frontend/dist/ frontend/dist/
 
 # Create non-root user
 RUN useradd --create-home --shell /bin/bash appuser
@@ -36,7 +51,5 @@ USER appuser
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" || exit 1
 
-# Default: run API server
-# Override CMD for Celery worker:
-#   docker run ... z2-api celery -A z2.tasks worker --loglevel=info
+# Run API server (which also serves frontend static files)
 CMD ["sh", "-c", "alembic upgrade head && exec uvicorn z2.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips='*'"]

@@ -46,5 +46,14 @@ Thumbs.db
 # Docs
 README.md
 AGENTS.md
+docs/
 docs.html
 openapi.json
+
+# Monitoring & Load Testing (not needed in production image)
+monitoring/
+loadtests/
+
+# Frontend build artifacts (source is needed for multi-stage build)
+frontend/node_modules/
+frontend/dist/

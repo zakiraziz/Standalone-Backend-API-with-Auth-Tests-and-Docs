@@ -10,10 +10,13 @@ try:
 except ImportError:
     sentry_sdk = None  # type: ignore[assignment]
 
+from pathlib import Path
+
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from z2.config import settings
 from z2.database import create_all_tables, dispose_database, init_database
@@ -313,3 +316,20 @@ def root():
         "docs": "/docs",
         "version": app.version,
     }
+
+
+# Serve frontend static files in production (must be last route)
+FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
+if FRONTEND_DIST.exists():
+    app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def serve_frontend(full_path: str):
+        """Serve the SPA for all non-API routes."""
+        # Don't interfere with API routes
+        if full_path.startswith(("api/", "auth/", "notes/", "health", "ready", "metrics", "docs", "redoc", "openapi")):
+            return JSONResponse(status_code=404, content={"detail": "Not found"})
+        file_path = FRONTEND_DIST / full_path
+        if file_path.is_file():
+            return FileResponse(file_path)
+        return FileResponse(FRONTEND_DIST / "index.html")

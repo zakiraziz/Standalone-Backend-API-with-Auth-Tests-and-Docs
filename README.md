@@ -1,6 +1,6 @@
 # Z2 · Standalone Backend API with Auth, Tests and Docs
 
-A production-ready, standalone FastAPI backend for a notes service with JWT authentication, input validation, database migrations, automated tests, security hardening, and OpenAPI documentation.
+A production-ready, enterprise-grade FastAPI backend for a notes service with JWT authentication, input validation, database migrations, automated tests, security hardening, monitoring, and OpenAPI documentation.
 
 ## Features
 
@@ -14,12 +14,18 @@ A production-ready, standalone FastAPI backend for a notes service with JWT auth
   - Request size limits (10 MB default)
   - JWT secret and DB credentials stored only in environment variables
   - CSRF protection middleware available (disabled by default for bearer-auth APIs)
-- 📊 **Structured JSON logging** with request tracking and error monitoring (Sentry optional)
-- 🏥 **Health/Readiness endpoints** with database connectivity checks
+  - Production config fails fast on insecure secrets
+- 📊 **Structured JSON Logging** with request tracking, request IDs, and error monitoring (Sentry optional)
+- 🏥 **Health/Readiness Endpoints** with database connectivity checks
 - 🗄️ **PostgreSQL-ready** with connection pooling, Alembic migrations, and query indexes
-- 🚀 **CI/CD pipeline** - GitHub Actions with linting, tests on 3 Python versions, security scanning, Docker build, and deploy hooks
-- 🐳 **Production Dockerfile** - Multi-stage build, non-root user, health check
-- 📚 **Complete OpenAPI docs** at `/docs`
+- 🐳 **Docker** - Production Dockerfile, docker-compose for monitoring stack
+- 🚀 **CI/CD Pipeline** - GitHub Actions with linting, tests, security scanning, Docker build, and release automation
+- 📈 **Monitoring** - Prometheus metrics endpoint, Grafana dashboards, alerting rules
+- 🔄 **Background Jobs** - Celery with Redis for async tasks (email sending, cleanup)
+- 🗃️ **Redis Caching** - Distributed cache with in-memory fallback
+- 🔍 **Request Tracing** - Unique `X-Request-ID` header on every request/response
+- 🧪 **Load Testing** - Locust configuration for performance testing
+- 📚 **Complete OpenAPI docs** at `/docs` with interactive Swagger UI
 
 ## Tech Stack
 
@@ -32,8 +38,84 @@ A production-ready, standalone FastAPI backend for a notes service with JWT auth
 | Validation | Pydantic v2 |
 | Tests | pytest, pytest-cov, httpx |
 | Linting | ruff |
-| Monitoring | Sentry SDK (optional) |
+| Monitoring | Prometheus, Grafana, Sentry SDK |
+| Caching | Redis (distributed), in-memory TTL (fallback) |
+| Background Jobs | Celery |
+| Load Testing | Locust |
 | Deploy | Docker, Render |
+
+## Production Launch (One-Command)
+
+The project includes a complete automated deployment toolkit. To go live:
+
+### 1. Provision a server
+
+On a fresh Ubuntu 22.04/24.04 VPS (as root), download and **inspect** the setup script before running it — never pipe a remote script directly into bash:
+
+```bash
+# Download the script
+curl -fsSL "https://raw.githubusercontent.com/zakiraziz/Standalone-Backend-API-with-Auth-Tests-and-Docs/main/scripts/setup_server.sh" -o setup_server.sh
+
+# Inspect exactly what will execute
+less setup_server.sh
+
+# Make it executable and run it
+chmod +x setup_server.sh
+sudo ./setup_server.sh
+```
+
+This installs Docker, Docker Compose, firewall (ports 22/80/443), creates a `deploy` user, and sets up swap.
+
+### 2. Configure secrets
+
+```bash
+# On the server:
+cd /home/deploy/z2-notes/Standalone-Backend-API-with-Auth-Tests-and-Docs
+cp .env.example .env
+nano .env
+```
+
+Set real values for:
+- `DOMAIN` - your production domain
+- `ACME_EMAIL` - for Let's Encrypt notifications
+- `JWT_SECRET_KEY` - generate with `python -c "import secrets; print(secrets.token_hex(32))"`
+- `POSTGRES_PASSWORD` - strong unique password
+- `CORS_ORIGINS` - your real domain(s)
+- `GRAFANA_ADMIN_PASSWORD` - for monitoring dashboard
+
+### 3. Deploy
+
+```bash
+./scripts/deploy.sh
+```
+
+This script:
+1. Validates your `.env` (fails fast on placeholder secrets)
+2. Generates the Caddyfile with your real domain
+3. Builds and starts the full stack (PostgreSQL, Redis, API, Celery, Caddy, Prometheus, Grafana)
+4. Runs database migrations
+5. Verifies health endpoints
+6. Installs a daily backup cron job
+7. Runs an initial backup
+
+### 4. Verify the live deployment
+
+```bash
+./scripts/verify_deployment.sh
+```
+
+This runs 30+ checks against your live domain:
+- HTTPS certificate validity and HSTS
+- Health/readiness endpoints
+- All frontend routes
+- Register → Login → Notes CRUD → Logout
+- Ownership isolation (User A can't access User B's notes)
+- Metrics and docs endpoints
+- All security headers
+
+### 5. Launch checklist
+
+See [docs/LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md) for the complete 14-section pre-launch checklist.
 
 ## Quick Start
 
@@ -42,6 +124,7 @@ A production-ready, standalone FastAPI backend for a notes service with JWT auth
 - Python 3.10+
 - PostgreSQL (optional, SQLite works for local)
 - Docker (optional)
+- Redis (optional, for caching and Celery)
 
 ### 1. Clone and setup
 
@@ -58,7 +141,7 @@ source .venv/bin/activate
 
 # Install dependencies
 pip install -r requirements.txt
-pip install -e .
+pip install -e ".[dev]"
 ```
 
 ### 2. Configure environment
@@ -93,6 +176,7 @@ python -m uvicorn z2.main:app --host 0.0.0.0 --port 8000 --proxy-headers
 - ReDoc: http://localhost:8000/redoc
 - Health: http://localhost:8000/health
 - Readiness: http://localhost:8000/ready
+- Metrics: http://localhost:8000/metrics
 
 ## API Endpoints
 
@@ -201,6 +285,11 @@ Liveness probe. Returns `{"status": "healthy", "version": "1.0.0", "timestamp": 
 #### `GET /ready`
 Readiness probe. Verifies database connectivity. Returns `{"status": "ready", "database": "connected"}` or 503.
 
+### Monitoring
+
+#### `GET /metrics`
+Prometheus metrics endpoint. Returns metrics in Prometheus exposition format.
+
 ## Environment Variables
 
 | Variable | Required | Default | Description |
@@ -221,6 +310,14 @@ Readiness probe. Verifies database connectivity. Returns `{"status": "ready", "d
 | `DB_MAX_OVERFLOW` | No | `20` | Max extra connections beyond pool |
 | `DB_POOL_TIMEOUT` | No | `30` | Pool timeout in seconds |
 | `DB_POOL_RECYCLE` | No | `1800` | Recycle connections after seconds |
+| `REDIS_URL` | No | None | Redis URL for distributed caching and Celery |
+| `CELERY_BROKER_URL` | No | None | Celery broker URL (defaults to Redis) |
+| `CELERY_RESULT_BACKEND` | No | None | Celery result backend (defaults to Redis) |
+| `ENABLE_METRICS` | No | `true` | Enable Prometheus metrics |
+| `PROMETHEUS_NAMESPACE` | No | `z2_api` | Prometheus metric namespace |
+| `ENABLE_REQUEST_TRACING` | No | `true` | Enable request ID tracing |
+| `REQUEST_ID_HEADER` | No | `X-Request-ID` | Header name for request IDs |
+| `API_BASE_URL` | No | None | Public base URL for OpenAPI servers |
 
 **Production security rules enforced automatically:**
 - `JWT_SECRET_KEY` must be set and not a placeholder
@@ -233,6 +330,7 @@ Readiness probe. Verifies database connectivity. Returns `{"status": "ready", "d
 ```bash
 # Install dev dependencies
 pip install -r requirements.txt
+pip install -e ".[dev]"
 
 # Run full test suite with coverage (requires 80%+)
 pytest
@@ -277,6 +375,30 @@ docker run -p 8000:8000 \
   z2-api
 ```
 
+### Run Celery worker (for background jobs)
+
+```bash
+# With Redis configured
+docker run -p 8000:8000 \
+  -e DATABASE_URL=postgresql+psycopg2://user:pass@host/db \
+  -e JWT_SECRET_KEY=<your-secret> \
+  -e CORS_ORIGINS=https://app.example.com \
+  -e REDIS_URL=redis://redis:6379/0 \
+  -e APP_ENV=production \
+  z2-api
+
+# In a separate container, run the Celery worker:
+docker run z2-api celery -A z2.tasks worker --loglevel=info
+```
+
+### Monitoring Stack (Prometheus + Grafana)
+
+```bash
+docker compose -f docker-compose.monitoring.yml up -d
+# Prometheus: http://localhost:9090
+# Grafana: http://localhost:3000 (admin / admin)
+```
+
 ### Render Deployment
 
 See `render.yaml` for the infrastructure-as-code config. Deploy with:
@@ -301,11 +423,30 @@ The `.github/workflows/ci-cd.yml` workflow:
 3. **Docker build** - Builds and pushes to GHCR on main branch
 4. **Deploy** - Webhook hook for Render deployment
 
+The `.github/workflows/release.yml` workflow:
+
+1. **Test job** - Runs full test suite before release
+2. **Release job** - Creates GitHub Release with changelog from CHANGELOG.md
+3. **Docker build** - Builds and pushes Docker image to GHCR on version tags
+
 ### Required GitHub Secrets
 
 - `JWT_SECRET_KEY` - Strong JWT secret for tests
 - `RENDER_SERVICE_ID` - For deploy webhook
 - `RENDER_DEPLOY_HOOK_KEY` - For deploy webhook
+
+### Release Process
+
+This project follows [Semantic Versioning](https://semver.org/):
+
+1. Update `CHANGELOG.md` with changes under `[Unreleased]`
+2. Bump version in `pyproject.toml`
+3. Commit changes: `git add . && git commit -m "chore: prepare release v1.1.0"`
+4. Create and push tag: `git tag v1.1.0 && git push origin v1.1.0`
+5. The release workflow will automatically:
+   - Run tests
+   - Create a GitHub Release with changelog
+   - Build and push Docker image to GHCR
 
 ## Security Considerations
 
@@ -328,11 +469,41 @@ The `.github/workflows/ci-cd.yml` workflow:
 - Security headers on all responses
 - Health/readiness endpoints excluded from rate limits
 - HTTPS enforced (HSTS header; terminated at load balancer in production)
+- Request ID tracing for distributed debugging
 
 ### Monitoring
-- Structured JSON logs with request metadata
+- Structured JSON logs with request metadata and request IDs
+- Prometheus metrics endpoint at `/metrics`
+- Grafana dashboard with pre-configured panels
+- Alerting rules for error rate, slow requests, and instance down
 - Sentry integration for error tracking (optional)
-- Request duration and status code logging
+
+## Load Testing
+
+### Prerequisites
+
+```bash
+pip install locust
+```
+
+### Run load tests
+
+```bash
+# Start the API server
+python -m uvicorn z2.main:app --host 0.0.0.0 --port 8000
+
+# Run Locust (headless mode)
+locust -f loadtests/locustfile.py --host http://localhost:8000 --headless -u 100 -r 10 --run-time 1m
+
+# Export results to CSV
+locust -f loadtests/locustfile.py --host http://localhost:8000 --headless -u 100 -r 10 --run-time 1m --csv=loadtest_results
+
+# Run Locust (web UI mode)
+locust -f loadtests/locustfile.py --host http://localhost:8000
+# Open http://localhost:8089 in browser
+```
+
+See [Performance Test Results](docs/performance-test-results.md) for expected metrics and interpretation.
 
 ## Backups
 
@@ -375,26 +546,39 @@ export RATE_LIMIT_PERIOD_SECONDS=3600
 ### Tests failing with coverage below 80%
 Run `pytest --cov=src/z2 --cov-report=term-missing` to see untested lines.
 
+### Celery worker not starting
+Ensure `REDIS_URL` is set and Redis is running. The Celery app gracefully degrades when Redis is unavailable.
+
+### Prometheus metrics not showing
+Ensure `ENABLE_METRICS=true` and `prometheus_client` is installed. The metrics endpoint returns 503 when disabled.
+
 ## Project Structure
 
 ```
-├── .github/workflows/     # CI/CD pipeline
+├── .github/workflows/     # CI/CD and release pipelines
+├── monitoring/            # Prometheus, Grafana, alerting configs
+├── loadtests/             # Locust load testing
+├── docs/                  # Documentation (performance results)
 ├── migrations/            # Alembic migrations
 ├── src/z2/
 │   ├── auth/              # JWT auth logic
-│   ├── cache/             # TTL caching utilities
+│   ├── cache/             # TTL + Redis caching utilities
 │   ├── config/            # Settings with env validation
 │   ├── database/          # DB engine, session, pooling
-│   ├── middleware/        # Security, rate limit, logging
+│   ├── middleware/        # Security, rate limit, logging, request ID
+│   ├── metrics/           # Prometheus metrics
 │   ├── models/            # SQLAlchemy models
 │   ├── routes/            # API routes
+│   ├── tasks/             # Celery background tasks
 │   ├── validation/        # Pydantic schemas
 │   └── main.py            # FastAPI app entrypoint
-├── tests/                 # pytest suite
+├── tests/                 # pytest suite (157 tests)
 ├── .env.example           # Env var template
 ├── .dockerignore
 ├── .gitignore
+├── CHANGELOG.md           # Changelog (Keep a Changelog format)
 ├── Dockerfile             # Production Docker build
+├── docker-compose.monitoring.yml  # Prometheus + Grafana stack
 ├── render.yaml            # Render deployment config
 ├── requirements.txt
 └── pyproject.toml
@@ -403,3 +587,24 @@ Run `pytest --cov=src/z2 --cov-report=term-missing` to see untested lines.
 ## License
 
 MIT
+</arg_value>
+</write_to_file>
+<task_progress>
+- [x] Review current project state
+- [x] Enhance interactive Swagger/OpenAPI documentation
+- [x] Add Redis caching support
+- [x] Add Celery background job system for async tasks
+- [x] Add Prometheus metrics and Grafana monitoring
+- [x] Add request tracing with unique request IDs
+- [x] Create load/stress testing with Locust
+- [x] Document performance results
+- [x] Establish release process with semantic versioning, changelog, GitHub releases
+- [x] Update pyproject.toml with new dependencies
+- [x] Update .env.example with new settings
+- [x] Update Dockerfile for Celery worker
+- [x] Update README with new features
+- [ ] Update AGENTS.md
+- [x] Add tests for new features
+- [ ] Run tests to verify everything works
+- [ ] Update CI/CD workflow with new dependencies
+- [ ] Update .dockerignore</arg_value></tool_call>

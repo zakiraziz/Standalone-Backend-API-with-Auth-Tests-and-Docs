@@ -1,0 +1,89 @@
+# Z2 Notes - HTTPS Configuration with Caddy
+# Usage: docker run -d -p 80:80 -p 443:443 -v $PWD/Caddyfile:/etc/caddy/Caddyfile -v caddy-data:/data caddy:2-alpine
+
+# Production domain (replace with your actual domain)
+yourdomain.com {
+    # Reverse proxy to API
+    reverse_proxy api:8000
+
+    # Enable HTTPS (automatic with Let's Encrypt)
+    tls your-email@example.com
+
+    # Security headers
+    header {
+        # HSTS
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        # Prevent MIME type sniffing
+        X-Content-Type-Options "nosniff"
+        # Prevent clickjacking
+        X-Frame-Options "DENY"
+        # XSS protection
+        X-XSS-Protection "1; mode=block"
+        # Referrer policy
+        Referrer-Policy "strict-origin-when-cross-origin"
+        # Permissions policy
+        Permissions-Policy "geolocation=(), microphone=(), camera=()"
+        # Content Security Policy
+        Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-ancestors 'none';"
+    }
+
+    # Logging
+    log {
+        output file /data/access.log
+        format json
+    }
+}
+
+# API subdomain (optional)
+api.yourdomain.com {
+    reverse_proxy api:8000
+
+    tls your-email@example.com
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        X-XSS-Protection "1; mode=block"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        Permissions-Policy "geolocation=(), microphone=(), camera=()"
+    }
+
+    # CORS headers for API
+    @cors_preflight OPTIONS *
+    respond @cors_preflight 204 {
+        header Access-Control-Allow-Origin "https://yourdomain.com"
+        header Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS"
+        header Access-Control-Allow-Headers "Authorization, Content-Type"
+        header Access-Control-Allow-Credentials "true"
+        header Access-Control-Max-Age "3600"
+    }
+}
+
+# Monitoring subdomain (optional, restrict access)
+monitor.yourdomain.com {
+    reverse_proxy prometheus:9090
+
+    tls your-email@example.com
+
+    # Basic auth for monitoring (optional)
+    # basicauth {
+    #     admin $2a$10$your-hashed-password-here
+    # }
+
+    header {
+        X-Frame-Options "DENY"
+        X-Content-Type-Options "nosniff"
+    }
+}
+
+grafana.yourdomain.com {
+    reverse_proxy grafana:3000
+
+    tls your-email@example.com
+
+    header {
+        X-Frame-Options "DENY"
+        X-Content-Type-Options "nosniff"
+    }
+}

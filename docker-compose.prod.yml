@@ -1,0 +1,168 @@
+# =============================================================================
+# Z2 Notes - Full Production Stack
+# Usage: docker compose -f docker-compose.prod.yml up -d
+# Includes: PostgreSQL, Redis, API, Celery worker, Prometheus, Grafana
+# =============================================================================
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: z2-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-z2}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-z2db}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-z2}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - z2-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: z2-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - z2-net
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: z2-api
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-z2}:${POSTGRES_PASSWORD:?}@postgres:5432/${POSTGRES_DB:-z2db}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY}
+      CORS_ORIGINS: ${CORS_ORIGINS:?Set CORS_ORIGINS}
+      APP_ENV: production
+      DEBUG: "false"
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      ENABLE_METRICS: "true"
+      LOG_LEVEL: INFO
+      DB_POOL_SIZE: 10
+      DB_MAX_OVERFLOW: 20
+    # API is only accessible via Caddy reverse proxy (ports 80/443)
+    # Remove this comment and uncomment below to expose API directly (not recommended)
+    # ports:
+    #   - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    networks:
+      - z2-net
+
+  celery-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: z2-celery-worker
+    restart: unless-stopped
+    command: celery -A z2.tasks worker --loglevel=info --concurrency=4
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-z2}:${POSTGRES_PASSWORD:?}@postgres:5432/${POSTGRES_DB:-z2db}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?}
+      CORS_ORIGINS: ${CORS_ORIGINS:?}
+      APP_ENV: production
+      DEBUG: "false"
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+      SENTRY_DSN: ${SENTRY_DSN:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - z2-net
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: z2-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - api
+    networks:
+      - z2-net
+
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: z2-prometheus
+    restart: unless-stopped
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/rules:/etc/prometheus/rules:ro
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.enable-lifecycle'
+    ports:
+      - "9090:9090"
+    depends_on:
+      - api
+    networks:
+      - z2-net
+
+  grafana:
+    image: grafana/grafana:11.0.0
+    container_name: z2-grafana
+    restart: unless-stopped
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD}
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./monitoring/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - z2-net
+
+networks:
+  z2-net:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  redis-data:
+  prometheus-data:
+  grafana-data:
+  caddy-data:
+  caddy-config:

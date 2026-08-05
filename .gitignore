@@ -75,3 +75,12 @@ docker-compose.override.yml
 
 # CI/CD
 .github/workflows/*.local.yml
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.local
+frontend/npm-debug.log*
+frontend/yarn-debug.log*
+frontend/yarn-error.log*
