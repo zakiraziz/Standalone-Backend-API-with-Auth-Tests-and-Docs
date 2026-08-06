@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "z2"
-version = "0.1.0"
-description = "A standalone FastAPI backend API with auth, tests, docs, and migrations"
+version = "1.0.0"
+description = "A production-ready standalone FastAPI backend API with auth, tests, docs, and migrations"
 requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.104.0",
-    "uvicorn>=0.24.0",
+    "uvicorn[standard]>=0.24.0",
     "sqlalchemy>=2.0.0",
     "alembic>=1.12.0",
     "psycopg2-binary>=2.9.0",
@@ -20,6 +20,10 @@ dependencies = [
     "bcrypt>=4.0.0,<5.0.0",
     "python-multipart>=0.0.6",
     "email-validator>=2.0.0",
+    "sentry-sdk[fastapi]>=2.0.0",
+    "redis>=5.0.0",
+    "celery>=5.3.0",
+    "prometheus-client>=0.20.0",
 ]
 
 [project.optional-dependencies]
@@ -29,13 +33,14 @@ dev = [
     "httpx>=0.25.0",
     "pytest-cov>=4.1.0",
     "ruff>=0.1.0",
+    "locust>=2.20.0",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 pythonpath = ["src"]
-addopts = "-v --cov=src/z2 --cov-report=term-missing --cov-fail-under=70"
+addopts = "-v --cov=src/z2 --cov-report=term-missing --cov-fail-under=80"
 filterwarnings = [
     "ignore::DeprecationWarning",
     "ignore::ResourceWarning",
@@ -43,7 +48,7 @@ filterwarnings = [
 
 [tool.ruff]
 target-version = "py310"
-line-length = 88
+line-length = 100
 
 [tool.ruff.lint]
 ignore = [

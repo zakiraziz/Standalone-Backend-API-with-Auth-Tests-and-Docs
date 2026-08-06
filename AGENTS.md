@@ -32,10 +32,55 @@ alembic upgrade head
 alembic revision --autogenerate -m "description"
 ```
 
+### Generate a strong JWT secret
+```bash
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+### Run security scans
+```bash
+# Bandit security scanner
+bandit -r src/ -ll -q
+
+# Gitleaks secret scanner
+gitleaks detect
+```
+
 ## Environment
 
 - Python 3.10+
 - PostgreSQL for production, SQLite for testing
-- Tests use SQLite in-memory or file-based (`test_z2.db`)
-- JWT secret key via `JWT_SECRET_KEY` env var
+- Tests use SQLite file-based (`test_z2.db`) with StaticPool
+- JWT secret key via `JWT_SECRET_KEY` env var (REQUIRED in production, reject insecure placeholders)
 - Database URL via `DATABASE_URL` env var
+- CORS origins via comma-separated `CORS_ORIGINS` env var (REQUIRED in production)
+- `APP_ENV` must be `production` in production; `DEBUG` must be `false`
+
+## Architecture
+
+- `src/z2/main.py` - FastAPI app, middleware registration, error handlers, health endpoints
+- `src/z2/config/` - Pydantic settings with production security validation
+- `src/z2/auth/` - JWT token creation/decoding with `iss`/`aud` validation
+- `src/z2/routes/` - Auth and notes route handlers
+- `src/z2/middleware/` - Security headers, rate limiting, request size limits, request logging
+- `src/z2/cache/` - TTL-based in-process caching
+- `src/z2/database/` - SQLAlchemy engine setup with connection pooling
+- `src/z2/models/` - SQLAlchemy ORM models
+- `src/z2/validation/` - Pydantic request/response schemas
+
+## Testing Conventions
+
+- Tests use `conftest.py` with SQLite StaticPool for isolation
+- Rate limits are set high in tests (10000 calls/3600s) to avoid flakiness
+- `JWT_SECRET_KEY` must be at least 42 chars in test env
+- Test coverage threshold: 80% minimum (enforced via pyproject.toml)
+- New tests required for: validation edge cases, auth boundaries, security scenarios
+
+## Production Rules
+
+1. Never commit `.env` files
+2. `JWT_SECRET_KEY` must be a strong random value, never a placeholder
+3. `CORS_ORIGINS` must contain only trusted frontend domains
+4. `DEBUG` must always be `false` in production
+5. All secrets come from environment variables only
+6. Run `gitleaks detect` and `bandit -r src/ -ll` before deployment
