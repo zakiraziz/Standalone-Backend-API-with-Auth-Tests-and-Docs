@@ -1,8 +1,13 @@
 import os
 import sys
+from datetime import timedelta
 
 os.environ.setdefault("DATABASE_URL", "sqlite:///./test.db")
-os.environ.setdefault("JWT_SECRET_KEY", "test-secret-key-for-testing-only")
+os.environ.setdefault("JWT_SECRET_KEY", "test-secret-key-for-testing-only-42-char-min")
+os.environ.setdefault("CORS_ORIGINS", "http://testserver")
+os.environ.setdefault("APP_ENV", "test")
+os.environ.setdefault("RATE_LIMIT_CALLS", "10000")
+os.environ.setdefault("RATE_LIMIT_PERIOD_SECONDS", "3600")
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
@@ -66,6 +71,31 @@ def registered_user(db_session):
 @pytest.fixture
 def auth_token(registered_user):
     return create_access_token(data={"sub": str(registered_user.id), "username": registered_user.username})
+
+
+@pytest.fixture
+def auth_headers(registered_user):
+    token = create_access_token(data={"sub": str(registered_user.id), "username": registered_user.username})
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def expired_token(registered_user):
+    return create_access_token(
+        data={"sub": str(registered_user.id), "username": registered_user.username},
+        expires_delta=timedelta(seconds=-1),
+    )
+
+
+@pytest.fixture
+def other_user_headers(db_session):
+    """Headers for a different user to test authorization boundaries."""
+    user = User(username="otheruser", email="other@example.com", hashed_password=pwd_context.hash("Testpass1"))
+    db_session.add(user)
+    db_session.commit()
+    db_session.refresh(user)
+    token = create_access_token(data={"sub": str(user.id), "username": user.username})
+    return {"Authorization": f"Bearer {token}"}
 
 
 def pytest_sessionfinish(session, exitstatus):
