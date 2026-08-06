@@ -1,0 +1,118 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'  # Trigger on version tags like v1.0.0, v1.1.0, etc.
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  test:
+    name: Run Tests Before Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -e .
+
+      - name: Run tests
+        env:
+          DATABASE_URL: sqlite:///./test_z2.db
+          JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY }}
+          CORS_ORIGINS: http://localhost:8000
+          APP_ENV: test
+          RATE_LIMIT_CALLS: 10000
+        run: |
+          pytest --cov=src/z2 --cov-report=term-missing --cov-fail-under=80
+
+  release:
+    name: Create GitHub Release
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract version from tag
+        id: version
+        run: |
+          TAG=${GITHUB_REF#refs/tags/}
+          VERSION=${TAG#v}
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+
+      - name: Verify version matches pyproject.toml
+        run: |
+          PYPROJECT_VERSION=$(grep -E '^version = ' pyproject.toml | sed 's/version = "\(.*\)"/\1/')
+          if [ "${PYPROJECT_VERSION}" != "${{ steps.version.outputs.version }}" ]; then
+            echo "Version mismatch! pyproject.toml has ${PYPROJECT_VERSION}, tag has ${{ steps.version.outputs.version }}"
+            exit 1
+          fi
+          echo "Version check passed: ${{ steps.version.outputs.version }}"
+
+      - name: Generate release notes
+        id: release_notes
+        run: |
+          # Extract changelog entries for this version from CHANGELOG.md
+          VERSION_HEADER="## [${{ steps.version.outputs.version }}]"
+          NOTES=$(awk "/^${VERSION_HEADER}/,/^## \[/ { if (!/^## \[/ || NR==1) print }" CHANGELOG.md | sed '$d' | sed '/^## /d')
+          echo "notes<<EOF" >> $GITHUB_OUTPUT
+          echo "${NOTES}" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: Release ${{ steps.version.outputs.tag }}
+          body: ${{ steps.release_notes.outputs.notes }}
+          draft: false
+          prerelease: false
+          generate_release_notes: false
+          files: |
+            pyproject.toml
+            README.md
+
+  docker-build:
+    name: Build and Push Docker Image
+    runs-on: ubuntu-latest
+    needs: release
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract version from tag
+        id: version
+        run: |
+          TAG=${GITHUB_REF#refs/tags/}
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+
+      - name: Build Docker image
+        run: |
+          docker build -t z2-api:${{ steps.version.outputs.tag }} .
+
+      - name: Log in to container registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push Docker image
+        run: |
+          docker tag z2-api:${{ steps.version.outputs.tag }} ghcr.io/${{ github.repository }}:${{ steps.version.outputs.tag }}
+          docker push ghcr.io/${{ github.repository }}:${{ steps.version.outputs.tag }}
