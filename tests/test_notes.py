@@ -117,10 +117,36 @@ class TestNotesCRUD:
         response = client.delete("/notes/some-id")
         assert response.status_code == 401
 
-    def test_create_note_content_too_long(self, client, auth_headers):
+    def test_create_note_content_near_limit(self, client, auth_headers):
         response = client.post(
             "/notes/",
             json={"title": "Test Note", "content": "A" * 100000},
             headers=auth_headers,
         )
         assert response.status_code == 201
+
+    def test_create_note_content_too_long(self, client, auth_headers):
+        response = client.post(
+            "/notes/",
+            json={"title": "Test Note", "content": "A" * 100001},
+            headers=auth_headers,
+        )
+        assert response.status_code == 422
+
+    def test_list_notes_pagination(self, client, auth_headers, registered_user, db_session):
+        from z2.models.note import Note
+
+        for i in range(105):
+            note = Note(title=f"Note {i}", content=f"Content {i}", owner_id=registered_user.id)
+            db_session.add(note)
+        db_session.commit()
+
+        # Test default limit of 100
+        response = client.get("/notes/", headers=auth_headers)
+        assert response.status_code == 200
+        assert len(response.json()) == 100
+
+        # Test skip pagination
+        response = client.get("/notes/?skip=100&limit=10", headers=auth_headers)
+        assert response.status_code == 200
+        assert len(response.json()) == 5

@@ -6,6 +6,21 @@ class TestOpenApiDocs:
         assert data["message"] == "Z2 Notes API"
         assert data["docs"] == "/docs"
 
+    def test_health_endpoint(self, client):
+        response = client.get("/health")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "healthy"
+        assert "version" in data
+        assert "timestamp" in data
+
+    def test_ready_endpoint(self, client):
+        response = client.get("/ready")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "ready"
+        assert data["database"] == "connected"
+
     def test_swagger_docs_accessible(self, client):
         response = client.get("/docs")
         assert response.status_code == 200

@@ -8,6 +8,8 @@ class TestAuthEndpoints:
         data = response.json()
         assert "access_token" in data
         assert data["token_type"] == "bearer"
+        assert "expires_in" in data
+        assert data["expires_in"] > 0
 
     def test_register_duplicate_username(self, client, registered_user):
         response = client.post(
@@ -45,6 +47,8 @@ class TestAuthEndpoints:
         assert response.status_code == 200
         data = response.json()
         assert "access_token" in data
+        assert "expires_in" in data
+        assert data["expires_in"] > 0
 
     def test_login_wrong_password(self, client, registered_user):
         response = client.post(

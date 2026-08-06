@@ -88,3 +88,21 @@ class TestNoteUpdateValidation:
     def test_whitespace_only_content_update(self):
         with pytest.raises(ValidationError):
             NoteUpdate(content="   ")
+
+    def test_empty_update_rejected(self):
+        with pytest.raises(ValidationError):
+            NoteUpdate()
+
+    def test_title_too_long_update(self):
+        with pytest.raises(ValidationError):
+            NoteUpdate(title="a" * 201)
+
+    def test_content_too_long_update(self):
+        with pytest.raises(ValidationError):
+            NoteUpdate(content="a" * 100001)
+
+
+class TestNoteCreateContentLimit:
+    def test_content_too_long_rejected(self):
+        with pytest.raises(ValidationError):
+            NoteCreate(title="My Note", content="a" * 100001)
