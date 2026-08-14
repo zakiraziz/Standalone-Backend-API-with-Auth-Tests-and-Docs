@@ -61,6 +61,25 @@ docker compose -f docker-compose.monitoring.yml up -d
 celery -A z2.tasks worker --loglevel=info
 ```
 
+### Run frontend dev server
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+### Build frontend for production
+```bash
+cd frontend
+npm run build
+```
+
+### Run frontend lint
+```bash
+cd frontend
+npm run lint
+```
+
 ## Environment
 
 - Python 3.10+

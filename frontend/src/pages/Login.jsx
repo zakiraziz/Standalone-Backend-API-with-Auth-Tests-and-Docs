@@ -17,7 +17,7 @@ export default function Login() {
     const success = await login(username, password);
     setSubmitting(false);
     if (success) {
-      navigate('/');
+      navigate('/dashboard');
     } else {
       setError('Invalid username or password');
     }

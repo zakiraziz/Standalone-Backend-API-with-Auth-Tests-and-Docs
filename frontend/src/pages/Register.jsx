@@ -25,7 +25,7 @@ export default function Register() {
     const success = await register(username, email, password);
     setSubmitting(false);
     if (success) {
-      navigate('/');
+      navigate('/dashboard');
     } else {
       setError('Registration failed. Please check your details.');
     }

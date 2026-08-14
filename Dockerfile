@@ -53,3 +53,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 
 # Run API server (which also serves frontend static files)
 CMD ["sh", "-c", "alembic upgrade head && exec uvicorn z2.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips='*'"]
+
+# Celery worker entrypoint (override CMD to run: docker run z2-api celery -A z2.tasks worker --loglevel=info)
+ENTRYPOINT ["sh", "-c"]

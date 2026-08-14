@@ -15,7 +15,7 @@ export default function Landing() {
           <a href="#features">Features</a>
           <a href="#security">Security</a>
           {isAuthenticated ? (
-            <Link to="/" className="btn btn-primary">Go to Dashboard</Link>
+            <Link to="/dashboard" className="btn btn-primary">Go to Dashboard</Link>
           ) : (
             <>
               <Link to="/login" className="btn">Sign in</Link>
@@ -33,7 +33,7 @@ export default function Landing() {
         </p>
         <div className="landing-cta">
           {isAuthenticated ? (
-            <Link to="/" className="btn btn-primary btn-lg">Open Dashboard</Link>
+            <Link to="/dashboard" className="btn btn-primary btn-lg">Open Dashboard</Link>
           ) : (
             <>
               <Link to="/register" className="btn btn-primary btn-lg">Start Free</Link>
